@@ -53,6 +53,19 @@ Additional aliases, such as short names, can be declared with the `aliases` tag 
 		Limit   int `aliases:"l,lim"`
 	}
 
+# Duration units
+
+By default, duration fields use [time.ParseDuration]. To accept numbers without
+a suffix, set the duration-unit tag on a field:
+
+	type Config struct {
+		Timeout time.Duration `duration-unit:"s" default:"30"`
+	}
+
+This accepts both -timeout 90 (90 seconds) and -timeout 500ms. The tag also
+applies to environment variables and defaults. Use a single Go duration unit
+such as ns, us, ms, s, m or h. An explicit unit always takes precedence.
+
 # Nested Structs
 
 FlagSetFiller supports nested structs and computes the flag names by prefixing the field

@@ -426,6 +426,76 @@ func TestDuration(t *testing.T) {
 	assert.Equal(t, 10*time.Second, config.Timeout)
 }
 
+func TestDurationUnit(t *testing.T) {
+	t.Setenv("GF_TIMEOUT", "500")
+	var config struct {
+		Timeout time.Duration `duration-unit:"s" env:"GF_TIMEOUT" aliases:"t"`
+		Delay   time.Duration `duration-unit:"ms" default:"1.5"`
+		Limit   time.Duration `duration-unit:"h" default:"30m"`
+	}
+	var fs flag.FlagSet
+	require.NoError(t, flagsfiller.New().Fill(&fs, &config))
+	assert.Equal(t, 500*time.Second, config.Timeout)
+	assert.Equal(t, 1500*time.Microsecond, config.Delay)
+	assert.Equal(t, 30*time.Minute, config.Limit)
+	require.NoError(t, fs.Parse([]string{"-t", "-2.5", "-delay", "2m3s", "-limit", "2"}))
+	assert.Equal(t, -2500*time.Millisecond, config.Timeout)
+	assert.Equal(t, 2*time.Minute+3*time.Second, config.Delay)
+	assert.Equal(t, 2*time.Hour, config.Limit)
+	assert.Equal(t, config.Timeout, fs.Lookup("timeout").Value.(flag.Getter).Get())
+}
+
+func TestDurationUnitIsOptIn(t *testing.T) {
+	var config struct {
+		Wait   time.Duration `duration-unit:"ms"`
+		Strict time.Duration
+	}
+	var fs flag.FlagSet
+	require.NoError(t, flagsfiller.New().Fill(&fs, &config))
+	require.Error(t, fs.Set("strict", "3"))
+	for _, bad := range []string{"", "1m30", "1x", "1.2.3", "9223372036854775807"} {
+		assert.Error(t, fs.Set("wait", bad), bad)
+	}
+	require.NoError(t, fs.Set("wait", "3"))
+	assert.Equal(t, 3*time.Millisecond, config.Wait)
+}
+
+func TestDurationUnitWithCustomType(t *testing.T) {
+	type Timeout time.Duration
+	var config struct {
+		Wait Timeout `type:"duration" duration-unit:"m" default:"3"`
+	}
+	var fs flag.FlagSet
+	require.NoError(t, flagsfiller.New().Fill(&fs, &config))
+	assert.Equal(t, Timeout(3*time.Minute), config.Wait)
+	require.NoError(t, fs.Set("wait", ".5"))
+	assert.Equal(t, Timeout(30*time.Second), config.Wait)
+}
+
+func TestDurationUnitWithPflag(t *testing.T) {
+	var config struct {
+		Delay time.Duration `duration-unit:"ms"`
+	}
+	config.Delay = time.Second
+	var fs flag.FlagSet
+	require.NoError(t, flagsfiller.New().Fill(&fs, &config))
+	assert.Equal(t, "1s", fs.Lookup("delay").DefValue)
+	var flags pflag.FlagSet
+	flags.AddGoFlagSet(&fs)
+	require.NoError(t, flags.Parse([]string{"--delay", "250"}))
+	got, err := flags.GetDuration("delay")
+	require.NoError(t, err)
+	assert.Equal(t, 250*time.Millisecond, got)
+}
+
+func TestInvalidDurationUnit(t *testing.T) {
+	var config struct {
+		Timeout time.Duration `duration-unit:"minutes"`
+	}
+	var fs flag.FlagSet
+	require.Error(t, flagsfiller.New().Fill(&fs, &config))
+}
+
 func TestNumbers(t *testing.T) {
 	type Config struct {
 		ValFloat64 float64 `default:"3.14"`
