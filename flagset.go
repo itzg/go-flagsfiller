@@ -527,6 +527,8 @@ func (f *FlagSetFiller) processDuration(fieldRef any, hasDefaultTag bool, tagDef
 		if err != nil {
 			return fmt.Errorf("failed to parse default into time.Duration: %w", err)
 		}
+		// Unlike DurationVar, Var has no default argument, so initialize the field
+		// here in case the flag is never supplied.
 		*casted = defaultVal
 	}
 	register := func(name string) {
@@ -534,6 +536,7 @@ func (f *FlagSetFiller) processDuration(fieldRef any, hasDefaultTag bool, tagDef
 			flagSet.DurationVar(casted, name, defaultVal, usage)
 			return
 		}
+		// Var calls durationValue.String to capture DefValue for each name.
 		flagSet.Var(&durationValue{casted, unit}, name, usage)
 	}
 	register(renamed)
