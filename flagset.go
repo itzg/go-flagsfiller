@@ -16,6 +16,7 @@ var (
 	durationType          = reflect.TypeOf(time.Duration(0))
 	stringSliceType       = reflect.TypeOf([]string{})
 	stringToStringMapType = reflect.TypeOf(map[string]string{})
+	stringToIntMapType    = reflect.TypeOf(map[string]int{})
 )
 
 const (
@@ -318,8 +319,12 @@ func (f *FlagSetFiller) processField(flagSet *flag.FlagSet, fieldRef any,
 			}
 			f.processStringSlice(fieldRef, hasDefaultTag, tagDefault, flagSet, renamed, usage, override, aliases)
 
+		case t == stringToIntMapType:
+			err = processStringMap(f, fieldRef, hasDefaultTag, tagDefault, flagSet, renamed, usage, aliases, strconv.Atoi)
+
 		case t == stringToStringMapType, fieldType == "stringMap":
-			f.processStringToStringMap(fieldRef, hasDefaultTag, tagDefault, flagSet, renamed, usage, aliases)
+			err = processStringMap(f, fieldRef, hasDefaultTag, tagDefault, flagSet, renamed, usage, aliases,
+				func(s string) (string, error) { return s, nil })
 
 			// ignore any other types
 		}
@@ -350,30 +355,35 @@ func (f *FlagSetFiller) processField(flagSet *flag.FlagSet, fieldRef any,
 	return nil
 }
 
-func (f *FlagSetFiller) processStringToStringMap(fieldRef any, hasDefaultTag bool, tagDefault string, flagSet *flag.FlagSet, renamed string, usage string, aliases string) {
-	casted, ok := fieldRef.(*map[string]string)
+func processStringMap[T any](f *FlagSetFiller, fieldRef any,
+	hasDefaultTag bool, tagDefault string,
+	flagSet *flag.FlagSet, renamed string,
+	usage string, aliases string, parseValue func(string) (T, error),
+) error {
+	casted, ok := fieldRef.(*map[string]T)
 	if !ok {
-		_ = f.processCustom(fieldRef, func(s string) (any, error) {
-			return parseStringToStringMap(s), nil
+		return f.processCustom(fieldRef, func(s string) (any, error) {
+			return parseStringMap(s, parseValue)
 		}, hasDefaultTag, tagDefault, flagSet, renamed, aliases, usage)
-		return
 	}
-	var val map[string]string
 	if hasDefaultTag {
-		val = parseStringToStringMap(tagDefault)
+		val, err := parseStringMap(tagDefault, parseValue)
+		if err != nil {
+			return fmt.Errorf("failed to parse default for %s: %w", renamed, err)
+		}
 		*casted = val
 	} else if *casted == nil {
-		val = make(map[string]string)
-		*casted = val
-	} else {
-		val = *casted
+		*casted = make(map[string]T)
 	}
-	flagSet.Var(&strToStrMapVar{val: val}, renamed, usage)
+
+	value := &stringMapVar[T]{val: *casted, parseValue: parseValue}
+	flagSet.Var(value, renamed, usage)
 	if aliases != "" {
 		for _, alias := range strings.Split(aliases, ",") {
-			flagSet.Var(&strToStrMapVar{val: val}, alias, usage)
+			flagSet.Var(value, alias, usage)
 		}
 	}
+	return nil
 }
 
 func (f *FlagSetFiller) processStringSlice(fieldRef any, hasDefaultTag bool, tagDefault string, flagSet *flag.FlagSet, renamed string, usage string, override bool, aliases string) {
@@ -730,11 +740,12 @@ func parseStringSlice(val string, valueSplitPattern string) []string {
 	return result
 }
 
-type strToStrMapVar struct {
-	val map[string]string
+type stringMapVar[T any] struct {
+	val        map[string]T
+	parseValue func(string) (T, error)
 }
 
-func (s strToStrMapVar) String() string {
+func (s stringMapVar[T]) String() string {
 	if s.val == nil {
 		return ""
 	}
@@ -749,43 +760,38 @@ func (s strToStrMapVar) String() string {
 		}
 		sb.WriteString(k)
 		sb.WriteString("=")
-		sb.WriteString(v)
+		fmt.Fprint(&sb, v)
 	}
 	return sb.String()
 }
 
-func (s strToStrMapVar) Set(val string) error {
-	content := parseStringToStringMap(val)
+func (s stringMapVar[T]) Set(val string) error {
+	// Parse the whole argument before mutating the map shared by aliases.
+	content, err := parseStringMap(val, s.parseValue)
+	if err != nil {
+		return err
+	}
 	for k, v := range content {
 		s.val[k] = v
 	}
 	return nil
 }
 
-func (s strToStrMapVar) Type() string {
+func (s stringMapVar[T]) Type() string {
 	return getTypeName(reflect.TypeOf(s.val))
 }
 
-func parseStringToStringMap(val string) map[string]string {
-	result := make(map[string]string)
-
-	splitter := regexp.MustCompile("[\n,]")
-
-	pairs := splitter.Split(val, -1)
-	for _, pair := range pairs {
-		pair = strings.TrimSpace(pair)
-
-		if pair != "" {
-			kv := strings.SplitN(pair, "=", 2)
-			if len(kv) == 2 {
-				result[kv[0]] = kv[1]
-			} else {
-				result[kv[0]] = ""
-			}
+func parseStringMap[T any](val string, parseValue func(string) (T, error)) (map[string]T, error) {
+	result := make(map[string]T)
+	for _, pair := range parseStringSlice(val, "[\n,]") {
+		key, raw, _ := strings.Cut(pair, "=")
+		value, err := parseValue(raw)
+		if err != nil {
+			return nil, fmt.Errorf("invalid value for key %q: %w", key, err)
 		}
+		result[key] = value
 	}
-
-	return result
+	return result, nil
 }
 
 // requoteUsage converts a [name] quoted usage string into the back quote form processed by flag.UnquoteUsage
