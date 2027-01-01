@@ -798,6 +798,80 @@ func TestStringToStringMap(t *testing.T) {
 	assert.Equal(t, map[string]string{"fruit": "apple", "veggie": "carrot"}, config.TagDefault)
 }
 
+func TestStringToIntMap(t *testing.T) {
+	type Config struct {
+		Counts map[string]int `default:"red=2,green=-1" env:"GF_COUNTS" aliases:"c"`
+		Ports  map[string]int
+		Limits map[string]int
+	}
+
+	t.Setenv("GF_COUNTS", "green=3,blue=0")
+	config := Config{Ports: map[string]int{"http": 80}}
+	fs := flag.NewFlagSet("test", flag.ContinueOnError)
+	require.NoError(t, flagsfiller.New().Fill(fs, &config))
+	require.NotNil(t, fs.Lookup("counts"))
+	require.NotNil(t, config.Limits)
+	assert.Equal(t, map[string]int{"red": 2, "green": 3, "blue": 0}, config.Counts)
+	assert.Contains(t, grabUsage(fs).String(), "default http=80")
+
+	require.NoError(t, fs.Parse([]string{
+		"--counts", "red=-4, yellow=6\n\norange=3",
+		"--c", "yellow=7",
+		"--ports", "https=443",
+		"--limits=low=1,low=2",
+	}))
+	assert.Equal(t, map[string]int{"red": -4, "green": 3, "blue": 0, "yellow": 7, "orange": 3}, config.Counts)
+	assert.Equal(t, map[string]int{"http": 80, "https": 443}, config.Ports)
+	assert.Equal(t, map[string]int{"low": 2}, config.Limits)
+}
+
+func TestStringToIntMapInvalidEntry(t *testing.T) {
+	config := struct{ Counts map[string]int }{Counts: map[string]int{"old": 3}}
+	fs := flag.NewFlagSet("test", flag.ContinueOnError)
+	require.NoError(t, flagsfiller.New().Fill(fs, &config))
+	require.NotNil(t, fs.Lookup("counts"))
+
+	for _, input := range []string{"missing", "count=", "count=one", "count=1=2", "count=9223372036854775808"} {
+		err := fs.Set("counts", "old=4,new=2,"+input)
+		require.Error(t, err, input)
+		assert.Equal(t, map[string]int{"old": 3}, config.Counts)
+	}
+}
+
+func TestStringToIntMapInvalidDefaultsAndEnv(t *testing.T) {
+	var defaults struct {
+		Counts map[string]int `default:"red=invalid"`
+	}
+	err := flagsfiller.New().Fill(new(flag.FlagSet), &defaults)
+	require.ErrorContains(t, err, "red")
+	assert.Nil(t, defaults.Counts)
+
+	t.Setenv("GF_COUNTS", "red=3,blue=invalid")
+	var config struct {
+		Counts map[string]int `env:"GF_COUNTS" default:"red=2"`
+	}
+	err = flagsfiller.New().Fill(new(flag.FlagSet), &config)
+	require.ErrorContains(t, err, "GF_COUNTS")
+	assert.Equal(t, map[string]int{"red": 2}, config.Counts)
+}
+
+func TestStringToIntMapWithPFlag(t *testing.T) {
+	var config struct {
+		Counts map[string]int `type:"stringMap" required:"true"`
+	}
+	filler := flagsfiller.New()
+	fs := flag.NewFlagSet("test", flag.ContinueOnError)
+	require.NoError(t, filler.Fill(fs, &config))
+	require.Error(t, filler.Verify())
+
+	flags := pflag.NewFlagSet("test", pflag.ContinueOnError)
+	flags.AddGoFlagSet(fs)
+	require.NoError(t, flags.Parse([]string{"--counts=red=0"}))
+	require.NoError(t, filler.Verify())
+	assert.Equal(t, map[string]int{"red": 0}, config.Counts)
+	assert.Equal(t, "map[string]int", flags.Lookup("counts").Value.Type())
+}
+
 func TestUsagePlaceholders(t *testing.T) {
 	type Config struct {
 		SomeUrl string `usage:"a [URL] to configure"`

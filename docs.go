@@ -151,9 +151,9 @@ A type alias of a string slice is also supported, such as:
 		EventTypes EventTypes `default:"connect,disconnect"`
 	}
 
-# Maps of String to String
+# Maps with String Keys
 
-FlagSetFiller also includes support for map[string]string fields.
+FlagSetFiller supports map[string]string and map[string]int fields.
 Each argument entry is a key=value and/or repetition of the arguments adds to the map or
 multiple entries can be comma or newline separated in a single argument value.
 
@@ -166,6 +166,13 @@ results in a map with three entries.
 The default tag's value is provided a comma-separated list of key=value entries, such as
 
 	Mappings map[string]string `default:"k1=v1,k2=v2,k3=v3"`
+
+For map[string]int, values are signed decimal integers. For example, given
+
+	Ports map[string]int `default:"http=80"`
+
+passing --ports http=8080,https=443 overrides http and adds https. An invalid integer
+rejects the whole argument without changing previously set entries.
 
 # Other supported types
 
