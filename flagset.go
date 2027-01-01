@@ -20,6 +20,7 @@ var (
 
 const (
 	TagDefault       = "default"
+	TagDurationUnit  = "duration-unit"
 	TagEnv           = "env"
 	TagFlag          = "flag"
 	TagFlatten       = "flatten"
@@ -292,7 +293,7 @@ func (f *FlagSetFiller) processField(flagSet *flag.FlagSet, fieldRef any,
 
 		// NOTE check time.Duration before int64 since it is aliasesed from int64
 		case t == durationType, fieldType == "duration":
-			err = f.processDuration(fieldRef, hasDefaultTag, tagDefault, flagSet, renamed, usage, aliases)
+			err = f.processDuration(fieldRef, hasDefaultTag, tagDefault, flagSet, renamed, usage, aliases, tag.Get(TagDurationUnit))
 
 		case t.Kind() == reflect.Int64:
 			err = f.processInt64(fieldRef, hasDefaultTag, tagDefault, flagSet, renamed, usage, aliases)
@@ -508,27 +509,40 @@ func (f *FlagSetFiller) processInt64(fieldRef any, hasDefaultTag bool, tagDefaul
 	return nil
 }
 
-func (f *FlagSetFiller) processDuration(fieldRef any, hasDefaultTag bool, tagDefault string, flagSet *flag.FlagSet, renamed string, usage string, aliases string) (err error) {
+func (f *FlagSetFiller) processDuration(fieldRef any, hasDefaultTag bool, tagDefault string, flagSet *flag.FlagSet, renamed string, usage string, aliases string, unit string) (err error) {
+	switch unit {
+	case "", "ns", "us", "µs", "μs", "ms", "s", "m", "h":
+	default:
+		return fmt.Errorf("invalid %s %q", TagDurationUnit, unit)
+	}
 	casted, ok := fieldRef.(*time.Duration)
 	if !ok {
 		return f.processCustom(fieldRef, func(s string) (any, error) {
-			value, err := time.ParseDuration(s)
-			return value, err
+			return parseDuration(s, unit)
 		}, hasDefaultTag, tagDefault, flagSet, renamed, aliases, usage)
 	}
-	var defaultVal time.Duration
+	defaultVal := *casted
 	if hasDefaultTag {
-		defaultVal, err = time.ParseDuration(tagDefault)
+		defaultVal, err = parseDuration(tagDefault, unit)
 		if err != nil {
 			return fmt.Errorf("failed to parse default into time.Duration: %w", err)
 		}
-	} else {
-		defaultVal = *casted
+		// Unlike DurationVar, Var has no default argument, so initialize the field
+		// here in case the flag is never supplied.
+		*casted = defaultVal
 	}
-	flagSet.DurationVar(casted, renamed, defaultVal, usage)
+	register := func(name string) {
+		if unit == "" {
+			flagSet.DurationVar(casted, name, defaultVal, usage)
+			return
+		}
+		// Var calls durationValue.String to capture DefValue for each name.
+		flagSet.Var(&durationValue{casted, unit}, name, usage)
+	}
+	register(renamed)
 	if aliases != "" {
 		for _, alias := range strings.Split(aliases, ",") {
-			flagSet.DurationVar(casted, alias, defaultVal, usage)
+			register(alias)
 		}
 	}
 	return nil

@@ -30,6 +30,7 @@ import "github.com/itzg/go-flagsfiller"
 - Beyond the standard types supported by flag.FlagSet also includes support for:
     - `[]string` where repetition of the argument appends to the slice and/or an argument value can contain a comma or newline-separated list of values. For example: `--arg one --arg two,three`
     - `map[string]string` where each entry is a `key=value` and/or repetition of the arguments adds to the map or multiple entries can be comma or newline-separated in a single argument value. For example: `--arg k1=v1 --arg k2=v2,k3=v3`
+	- `time.Duration` accepts Go duration strings. Add `duration-unit:"s"` to interpret bare numbers in flags, defaults and environment variables as seconds. Explicit units such as `500ms` still work.
 	- `time.Time` parse via time.Parse(), with tag `layout` specify the layout string, default is "2006-01-02 15:04:05"
 	- `net.IP` parse via net.ParseIP()
 	- `net.IPNet` parse via net.ParseCIDR()
