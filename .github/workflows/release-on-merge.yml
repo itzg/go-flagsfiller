@@ -1,0 +1,15 @@
+name: Release on merge
+
+on:
+  pull_request_target:
+    types: [closed]
+
+jobs:
+  release:
+    # Optional since release-on-merge-action will also narrow on the event state
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    steps:
+      - name: Run Release on Merge Action
+        id: release-on-merge
+        uses: itzg/release-on-merge-action@v1.1.3
