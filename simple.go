@@ -11,7 +11,7 @@ import (
 // see time.go and net.go for implementation examples
 func RegisterSimpleType[T any](c ConvertFunc[T]) {
 	base := simpleType[T]{converter: c}
-	extendedTypes[getTypeName(reflect.TypeOf(*new(T)))] = base.Process
+	registerType(reflect.TypeOf(*new(T)), base.Process)
 }
 
 // ConvertFunc is a function convert string s into a specific type T, the tag is the struct field tag, as addtional input.
