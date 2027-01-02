@@ -108,23 +108,17 @@ func (f *FlagSetFiller) Verify() error {
 	return nil
 }
 
-// isSupportedStruct checks if the given field reference is a registered extended type or implements
-// encoding.TextUnmarshaler
-func isSupportedStruct(in any) bool {
-	t := reflect.TypeOf(in)
-	_, ok := extendedTypes[getTypeName(t)]
-	if ok {
-		return true
+func fieldHandler(fieldRef any) (handlerFunc, bool) {
+	key := getTypeName(reflect.TypeOf(fieldRef))
+	if handler, ok := extendedTypes.Load(key); ok {
+		return handler.(handlerFunc), true
 	}
-	if t.Kind() != reflect.Pointer {
-		val := reflect.ValueOf(in)
-		t = val.Addr().Type()
+	if _, ok := fieldRef.(encoding.TextUnmarshaler); !ok {
+		return nil, false
 	}
-	if t.Implements(reflect.TypeOf((*encoding.TextUnmarshaler)(nil)).Elem()) {
-		RegisterTextUnmarshaler(in)
-		return true
-	}
-	return false
+	// Prefer an explicit converter registered between the lookup and discovery.
+	handler, _ := extendedTypes.LoadOrStore(key, handlerFunc(processTextUnmarshaler))
+	return handler.(handlerFunc), true
 }
 
 func getTypeName(t reflect.Type) string {
@@ -168,7 +162,7 @@ func (f *FlagSetFiller) walkFields(flagSet *flag.FlagSet, prefix string,
 		switch field.Type.Kind() {
 		case reflect.Struct:
 			if field.IsExported() {
-				if isSupportedStruct(fieldValue.Addr().Interface()) {
+				if _, ok := fieldHandler(fieldValue.Addr().Interface()); ok {
 					err := handleDefault(field, fieldValue)
 					if err != nil {
 						return err
@@ -193,7 +187,7 @@ func (f *FlagSetFiller) walkFields(flagSet *flag.FlagSet, prefix string,
 					fieldValue.Set(reflect.New(field.Type.Elem()))
 				}
 				if field.IsExported() {
-					if isSupportedStruct(fieldValue.Interface()) {
+					if _, ok := fieldHandler(fieldValue.Interface()); ok {
 						err := handleDefault(field, fieldValue.Elem())
 						if err != nil {
 							return err
@@ -278,8 +272,7 @@ func (f *FlagSetFiller) processField(flagSet *flag.FlagSet, fieldRef any,
 		renamed = f.options.renameLongName(name)
 	}
 	// go through all supported structs
-	if isSupportedStruct(fieldRef) {
-		handler := extendedTypes[getTypeName(t)]
+	if handler, ok := fieldHandler(fieldRef); ok {
 		err = handler(tag, fieldRef, hasDefaultTag, tagDefault, flagSet, renamed, usage, aliases)
 	} else {
 		switch {

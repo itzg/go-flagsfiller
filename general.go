@@ -9,12 +9,16 @@ import (
 	"fmt"
 	"reflect"
 	"strings"
+	"sync"
 )
 
-// this is a list of additional supported types(include struct), like time.Time, that walkFields() won't walk into,
-// the key is the is string returned by the getTypeName(<type>),
-// each supported type need to be added in this map in init()
-var extendedTypes = make(map[string]handlerFunc)
+// A registered type is handled as one flag instead of walking its fields.
+// Fill can discover text converters concurrently on separate flag sets.
+var extendedTypes sync.Map // type name to handlerFunc
+
+func registerType(t reflect.Type, handler handlerFunc) {
+	extendedTypes.Store(getTypeName(t), handler)
+}
 
 type handlerFunc func(tag reflect.StructTag, fieldRef interface{},
 	hasDefaultTag bool, tagDefault string,

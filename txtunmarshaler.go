@@ -9,10 +9,10 @@ import (
 	"strings"
 )
 
-// RegisterTextUnmarshaler use is optional, since flagsfiller will automatically register the types implement encoding.TextUnmarshaler it encounters
+// RegisterTextUnmarshaler explicitly registers a text converter at init time.
+// It is optional because Fill detects encoding.TextUnmarshaler automatically.
 func RegisterTextUnmarshaler(in any) {
-	base := textUnmarshalerType{}
-	extendedTypes[getTypeName(reflect.TypeOf(in).Elem())] = base.process
+	registerType(reflect.TypeOf(in).Elem(), processTextUnmarshaler)
 }
 
 type textUnmarshalerType struct {
@@ -32,7 +32,7 @@ func (tv *textUnmarshalerType) Set(s string) error {
 	return tv.val.UnmarshalText([]byte(s))
 }
 
-func (tv *textUnmarshalerType) process(tag reflect.StructTag, fieldRef interface{},
+func processTextUnmarshaler(tag reflect.StructTag, fieldRef interface{},
 	hasDefaultTag bool, tagDefault string,
 	flagSet *flag.FlagSet, renamed string,
 	usage string, aliases string) error {

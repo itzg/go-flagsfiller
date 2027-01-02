@@ -174,3 +174,50 @@ func TestSlogLevelWithDefault(t *testing.T) {
 
 	assert.Equal(t, slog.LevelInfo, args.Level)
 }
+
+func TestConcurrentFillTextUnmarshaler(t *testing.T) {
+	for _, name := range []string{"first", "second"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var config struct {
+				Endpoint netip.AddrPort
+			}
+			var fs flag.FlagSet
+			require.NoError(t, flagsfiller.New().Fill(&fs, &config))
+			require.NoError(t, fs.Parse([]string{"-endpoint", "192.0.2.1:8080"}))
+			assert.Equal(t, netip.MustParseAddrPort("192.0.2.1:8080"), config.Endpoint)
+		})
+	}
+}
+
+func TestDefinedPointerTextUnmarshaler(t *testing.T) {
+	type prefixPtr *netip.Prefix
+	var config struct {
+		Primary   netip.Prefix
+		Secondary prefixPtr `default:"192.0.2.0/24"`
+	}
+	var fs flag.FlagSet
+	require.NoError(t, flagsfiller.New().Fill(&fs, &config))
+	require.NotNil(t, config.Secondary)
+	assert.Equal(t, netip.MustParsePrefix("192.0.2.0/24"), *config.Secondary)
+
+	require.NoError(t, fs.Parse([]string{"-secondary", "198.51.100.0/24"}))
+	assert.Equal(t, netip.MustParsePrefix("198.51.100.0/24"), *config.Secondary)
+}
+
+func TestDefinedPointerWithEmbeddedTextUnmarshaler(t *testing.T) {
+	type network struct {
+		*netip.Prefix `flag:"network"`
+	}
+	type networkPtr *network
+	var config struct {
+		Network networkPtr
+	}
+	var fs flag.FlagSet
+	require.NoError(t, flagsfiller.New().Fill(&fs, &config))
+	require.NotNil(t, config.Network)
+	require.NotNil(t, config.Network.Prefix)
+
+	require.NoError(t, fs.Parse([]string{"-network", "192.0.2.0/24"}))
+	assert.Equal(t, netip.MustParsePrefix("192.0.2.0/24"), *config.Network.Prefix)
+}
